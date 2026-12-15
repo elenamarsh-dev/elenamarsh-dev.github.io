@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Building a Resilient OpenAI-Compatible API Client — Elena Marsh</title>
+<meta name="description" content="Retries, timeouts, and idempotency: the boring layer that decides whether your LLM feature survives a bad afternoon at the provider.">
+<link rel="alternate" type="application/rss+xml" title="Elena Marsh — Writing" href="/feed.xml">
+<style>
+:root{--accent:#0f766e;--accent-dark:#115e59;--ink:#1f2937;--muted:#5b6472;--bg:#fbfcfc;--card:#fff;--line:#e3e8e8;--code-bg:#f1f5f5}
+@media(prefers-color-scheme:dark){:root{--accent:#2dd4bf;--accent-dark:#5eead4;--ink:#e5e7eb;--muted:#9ca3af;--bg:#111827;--card:#1f2937;--line:#374151;--code-bg:#0b1220}}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--ink);line-height:1.65}
+.wrap{max-width:720px;margin:0 auto;padding:0 20px}
+header.site{padding:28px 0 18px;border-bottom:3px solid var(--accent);margin-bottom:36px;display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px}
+header.site .name{font-size:1.3rem;font-weight:700;color:var(--ink)}nav a{margin-left:18px}
+a{color:var(--accent-dark);text-decoration:none}a:hover{text-decoration:underline}
+h1{line-height:1.2;letter-spacing:-.02em}h2{margin-top:1.6em}
+.meta{color:var(--muted);font-size:.92rem}
+.card{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:6px;padding:14px 18px;margin-bottom:12px}
+.card h3{margin:0 0 4px}.card p{margin:0;color:var(--muted)}
+pre{background:var(--code-bg);border:1px solid var(--line);border-radius:6px;padding:14px;overflow-x:auto;font-size:.88rem;line-height:1.5}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.92em}
+p code,li code{background:var(--code-bg);padding:1px 5px;border-radius:4px}
+blockquote{border-left:4px solid var(--accent);margin:1em 0;padding:.2em 1em;color:var(--muted)}
+footer{border-top:1px solid var(--line);margin-top:48px;padding:20px 0 40px;color:var(--muted);font-size:.9rem}
+</style></head><body><div class="wrap">
+<header class="site"><a class="name" href="/">Elena Marsh</a>
+<nav><a href="/blog/">Writing</a><a href="/#projects">Projects</a><a href="https://github.com/elenamarsh-dev">GitHub</a></nav></header>
+<main><p class="meta">2026-12-15 · 1324 words</p>
+<h1>Building a Resilient OpenAI-Compatible API Client</h1>
+<p>An OpenAI-compatible endpoint can make it easy to switch providers, but the label does not guarantee identical behavior. A resilient client needs bounded time and retries, clear rules for uncertain outcomes, and checks for the features the application actually uses.</p>
+<h2>Decide what “compatible” means</h2>
+<p>Providers may differ in supported endpoints, model names, tool-call formats, streaming events, parameter handling, and error responses. A request that works for ordinary chat may still fail when it uses tools, JSON output, streaming, or a particular usage field.</p>
+<p>Write down the features your application depends on and test each provider and model against them. Treat parameters as part of that contract: if a provider rejects a required parameter, return a clear error instead of silently dropping it and changing the request’s meaning.</p>
+<p>Keep provider-specific details in a small adapter or configuration layer. Map your application’s model names to each provider’s names, and make unsupported features explicit. Changing a base URL alone is a useful configuration shortcut, not evidence that two services behave the same way.</p>
+<h2>Put a budget around each call</h2>
+<p>A request needs an end-to-end deadline as well as connection and read timeouts. A connection timeout limits how long the client waits to connect; a read timeout limits how long it waits for data. Those values do not always impose a strict wall-clock limit on a response that arrives in pieces, so check the behavior of the HTTP library you use.</p>
+<p>Retries must fit within the same operation budget. Otherwise, each attempt can get a fresh timeout and turn a short call into a long wait. Pick one retry owner: if the SDK, proxy, and application all retry independently, their attempts can multiply.</p>
+<p>For a small client, a reasonable starting point is three total attempts, a 30-second operation budget, a short connection timeout, and a read timeout capped by the remaining time. Tune these values to the application’s latency needs. A user-facing request may need a tighter deadline than a background job.</p>
+<p>Here is a synchronous example using <code>requests</code>. It retries connection failures and selected statuses with exponential backoff and full jitter, and honors a numeric or date-form <code>Retry-After</code> value when it fits the remaining budget.</p>
+<pre><code class="language-python">import os
+import random
+import time
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+
+import requests
+
+
+def retry_after_seconds(value):
+    if not value:
+        return None
+    try:
+        return max(0.0, float(value))
+    except ValueError:
+        try:
+            when = parsedate_to_datetime(value)
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=timezone.utc)
+            return max(0.0, (when - datetime.now(timezone.utc)).total_seconds())
+        except (TypeError, ValueError, OverflowError):
+            return None
+
+
+def create_chat_completion(base_url, model, prompt):
+    url = base_url.rstrip(&quot;/&quot;) + &quot;/chat/completions&quot;
+    headers = {&quot;Authorization&quot;: f&quot;Bearer {os.environ[&#x27;API_KEY&#x27;]}&quot;}
+    payload = {
+        &quot;model&quot;: model,
+        &quot;messages&quot;: [{&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: prompt}],
+    }
+
+    deadline = time.monotonic() + 30.0
+    retryable_statuses = {408, 429, 502, 503, 504}
+
+    for attempt in range(3):
+        remaining = deadline - time.monotonic()
+        if remaining &lt;= 0:
+            raise TimeoutError(&quot;API operation deadline exceeded&quot;)
+
+        try:
+            response = requests.post(
+                url,
+                headers=headers,
+                json=payload,
+                timeout=(min(3.0, remaining), min(20.0, remaining)),
+                allow_redirects=False,
+            )
+        except (requests.ConnectionError, requests.Timeout):
+            if attempt == 2:
+                raise
+            delay = random.uniform(0.0, min(4.0, 0.5 * (2 ** attempt)))
+        else:
+            if response.status_code not in retryable_statuses:
+                response.raise_for_status()
+                return response.json()
+
+            if attempt == 2:
+                response.raise_for_status()
+
+            delay = retry_after_seconds(response.headers.get(&quot;Retry-After&quot;))
+            if delay is None:
+                delay = random.uniform(0.0, min(4.0, 0.5 * (2 ** attempt)))
+            response.close()
+
+        if delay &gt;= deadline - time.monotonic():
+            raise TimeoutError(&quot;Retry delay exceeds remaining API deadline&quot;)
+        time.sleep(delay)
+
+    raise RuntimeError(&quot;API retry loop ended unexpectedly&quot;)
+
+
+# Example:
+# result = create_chat_completion(
+#     &quot;https://api.example.com/v1&quot;, &quot;model-name&quot;, &quot;Say hello.&quot;
+# )</code></pre>
+<p>This example disables redirects so credentials are not forwarded to another destination. In production, constrain configured base URLs to approved HTTPS hosts. Also classify <code>429</code> responses using the provider’s error details: rate limiting may be temporary, while an exhausted billing quota will not recover after a short wait. The status code alone cannot tell you which case occurred.</p>
+<p>The <code>requests</code> timeout is not a strict total deadline for every possible response pattern. For tighter guarantees, use a client and execution model that can enforce cancellation across the full operation. Regardless of library, include queueing, retry delays, and response reading in the application’s budget.</p>
+<h2>Retry only failures that may recover</h2>
+<p>Connection resets and temporary server errors can be worth retrying. Authentication errors, permission failures, and invalid requests usually need a changed credential or request, so repeating them unchanged wastes time. A <code>500</code> can be transient or deterministic; use provider documentation and observed behavior to decide whether it belongs in the retry policy.</p>
+<p>A timeout does not prove the server failed to finish the request. The server may have completed the generation after the client lost its connection. Retrying can incur another charge or repeat work. If the provider documents idempotency support for the endpoint, use a stable key for the same logical operation and check its scope and retention rules. Without that support, represent the result as uncertain and reconcile it if possible.</p>
+<p>Backoff reduces pressure on a struggling service, while jitter helps avoid many clients retrying together. <code>Retry-After</code> is useful guidance, but it is not permission to wait past the caller’s deadline. Stop when the delay does not fit the remaining budget.</p>
+<h2>Treat streaming as a separate failure mode</h2>
+<p>A streamed response can fail after some text has already reached the user. Restarting and appending a new generation may repeat text or produce a different answer. Unless the provider documents resumable streams, mark interrupted output as incomplete and offer an explicit restart.</p>
+<p>For server-sent events, parse events incrementally rather than assuming each network chunk contains one complete event. Chunks may split a line or event across reads. Handle the provider’s documented completion marker, surface malformed or unknown events, and close the response when the consumer cancels. Do not report a stream as complete just because the connection ended.</p>
+<p>Streaming also complicates deadlines: a read timeout often measures idle time between bytes, not total generation time. Track both the overall operation deadline and an idle limit suitable for the application.</p>
+<h2>Protect tool actions outside the model call</h2>
+<p>Retrying generation and retrying a tool action are different decisions. If a model asks the application to send an email or create a record, a repeated generation may produce a different tool call. A model-generated call ID is not a reliable deduplication key across generations.</p>
+<p>Assign a stable application-level identifier to each business operation. Store its execution state and result, and return the stored result when the same operation is requested again. Use transactional safeguards or the downstream service’s own documented idempotency mechanism for external side effects. For longer workflows, checkpoint confirmed steps and reconcile state before resuming after an ambiguous failure.</p>
+<p>Bound concurrency and queue length as well. A retry policy can still overload your application if requests accumulate faster than they complete. When capacity is exhausted, reject or shed work clearly instead of allowing an unbounded backlog.</p>
+<h2>Make failures observable</h2>
+<p>Record the provider, model, HTTP status, latency, attempt count, request ID, and whether completion is confirmed or uncertain. Avoid logging prompt content by default, and redact credentials and sensitive response data. These fields help distinguish a provider outage from bad configuration, a quota problem, or an application timeout.</p>
+<p>Test the exact features and failure cases your client relies on: ordinary responses, tool calls, streaming interruptions, rate limits, invalid credentials, malformed responses, and slow connections. Include provider and model in that test matrix. Compatibility is a behavior you verify, not a property you can infer from a shared API shape.</p>
+<h2>Checklist</h2>
+<ul><li>Set connection, read, and overall operation time limits.</li><li>Choose one retry owner and cap attempts and elapsed time.</li><li>Retry only selected transient failures; inspect rate-limit details.</li><li>Use jitter, honor <code>Retry-After</code> within the remaining budget, and stop cleanly.</li><li>Treat timed-out side effects as uncertain; use documented idempotency or reconciliation.</li><li>Test the features you use against every supported provider and model.</li><li>Record useful request metadata while redacting credentials and prompt content.</li><li>Bound concurrency and queue length, and make incomplete streams explicit.</li></ul>
+<p><a href="/blog/">← All writing</a></p></main>
+<footer>© 2026 Elena Marsh · <a href="/feed.xml">RSS</a> · <a href="https://github.com/elenamarsh-dev">github.com/elenamarsh-dev</a></footer>
+</div></body></html>

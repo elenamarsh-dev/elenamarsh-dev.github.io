@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<url><loc>https://elenamarsh-dev.github.io/</loc><lastmod>2026-12-15</lastmod></url>
+<url><loc>https://elenamarsh-dev.github.io/blog/</loc><lastmod>2026-12-15</lastmod></url>
+<url><loc>https://elenamarsh-dev.github.io/blog/resilient-llm-api-client/</loc><lastmod>2026-12-15</lastmod></url>
+<url><loc>https://elenamarsh-dev.github.io/blog/streaming-responses-without-tears/</loc><lastmod>2026-12-15</lastmod></url>
+<url><loc>https://elenamarsh-dev.github.io/blog/minimal-agent-loop-python/</loc><lastmod>2026-12-15</lastmod></url>
+<url><loc>https://elenamarsh-dev.github.io/blog/structured-outputs-json-repair/</loc><lastmod>2026-12-15</lastmod></url>
+<url><loc>https://elenamarsh-dev.github.io/blog/context-window-management/</loc><lastmod>2026-12-15</lastmod></url>
+<url><loc>https://elenamarsh-dev.github.io/blog/fallback-chains-model-providers/</loc><lastmod>2026-12-15</lastmod></url>
+<url><loc>https://elenamarsh-dev.github.io/blog/evaluating-llm-outputs-on-a-budget/</loc><lastmod>2026-12-15</lastmod></url>
+<url><loc>https://elenamarsh-dev.github.io/blog/headless-browser-snapshots-playwright/</loc><lastmod>2026-12-15</lastmod></url>
+</urlset>

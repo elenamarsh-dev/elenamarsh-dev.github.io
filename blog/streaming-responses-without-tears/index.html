@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Streaming Responses Without Tears — Elena Marsh</title>
+<meta name="description" content="Parsing SSE deltas, handling truncation, and knowing when a stream is actually finished.">
+<link rel="alternate" type="application/rss+xml" title="Elena Marsh — Writing" href="/feed.xml">
+<style>
+:root{--accent:#0f766e;--accent-dark:#115e59;--ink:#1f2937;--muted:#5b6472;--bg:#fbfcfc;--card:#fff;--line:#e3e8e8;--code-bg:#f1f5f5}
+@media(prefers-color-scheme:dark){:root{--accent:#2dd4bf;--accent-dark:#5eead4;--ink:#e5e7eb;--muted:#9ca3af;--bg:#111827;--card:#1f2937;--line:#374151;--code-bg:#0b1220}}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--ink);line-height:1.65}
+.wrap{max-width:720px;margin:0 auto;padding:0 20px}
+header.site{padding:28px 0 18px;border-bottom:3px solid var(--accent);margin-bottom:36px;display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px}
+header.site .name{font-size:1.3rem;font-weight:700;color:var(--ink)}nav a{margin-left:18px}
+a{color:var(--accent-dark);text-decoration:none}a:hover{text-decoration:underline}
+h1{line-height:1.2;letter-spacing:-.02em}h2{margin-top:1.6em}
+.meta{color:var(--muted);font-size:.92rem}
+.card{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:6px;padding:14px 18px;margin-bottom:12px}
+.card h3{margin:0 0 4px}.card p{margin:0;color:var(--muted)}
+pre{background:var(--code-bg);border:1px solid var(--line);border-radius:6px;padding:14px;overflow-x:auto;font-size:.88rem;line-height:1.5}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.92em}
+p code,li code{background:var(--code-bg);padding:1px 5px;border-radius:4px}
+blockquote{border-left:4px solid var(--accent);margin:1em 0;padding:.2em 1em;color:var(--muted)}
+footer{border-top:1px solid var(--line);margin-top:48px;padding:20px 0 40px;color:var(--muted);font-size:.9rem}
+</style></head><body><div class="wrap">
+<header class="site"><a class="name" href="/">Elena Marsh</a>
+<nav><a href="/blog/">Writing</a><a href="/#projects">Projects</a><a href="https://github.com/elenamarsh-dev">GitHub</a></nav></header>
+<main><p class="meta">2026-12-15 · 1321 words</p>
+<h1>Streaming Responses Without Tears</h1>
+<p>Streaming can make a slow operation feel responsive, but it also turns one response into a sequence of events that can be interrupted, delayed, or misread. A reliable implementation defines what each event means, detects whether the stream finished, and limits the work and memory it can consume.</p>
+<h2>A chunk is not a message</h2>
+<p>A network read returns whatever bytes happened to arrive together. One read might contain half an event; the next might contain the rest and two more events. A UTF-8 character can also be split across reads. Parsing JSON or updating the interface for each raw chunk will eventually break.</p>
+<p>Choose a framing protocol and parse it before processing the content. Server-Sent Events (SSE) is a practical choice for one-way updates from server to browser. Each event ends with a blank line, fields are separated from their values by a colon, and multiple <code>data:</code> lines belong to the same event. Line endings may be LF or CRLF. An SSE comment, which starts with <code>:</code>, can serve as a heartbeat and is not an application event.</p>
+<p>Libraries such as <code>requests</code> can handle byte decoding and line boundaries. The client still needs to assemble lines into events and interpret the event type. Here is a small client for an SSE endpoint that sends JSON in its <code>data</code> field and ends with a named <code>done</code> event:</p>
+<pre><code class="language-python">import json
+import requests
+
+url = &quot;http://localhost:8000/events&quot;
+
+with requests.get(url, stream=True, timeout=(5, 90)) as response:
+    response.raise_for_status()
+    if response.headers.get(&quot;Content-Type&quot;, &quot;&quot;).split(&quot;;&quot;)[0] != &quot;text/event-stream&quot;:
+        raise RuntimeError(&quot;Expected an SSE response&quot;)
+
+    fields = {}
+
+    for line in response.iter_lines(decode_unicode=True):
+        if line == &quot;&quot;:
+            if fields:
+                event = fields.get(&quot;event&quot;, &quot;message&quot;)
+                data = &quot;\n&quot;.join(fields.get(&quot;data&quot;, []))
+                if event == &quot;done&quot;:
+                    break
+                if event == &quot;error&quot;:
+                    raise RuntimeError(data)
+                if data:
+                    print(json.loads(data))
+                fields = {}
+            continue
+
+        if line.startswith(&quot;:&quot;):
+            continue
+
+        name, separator, value = line.partition(&quot;:&quot;)
+        if separator and value.startswith(&quot; &quot;):
+            value = value[1:]
+        if name == &quot;data&quot;:
+            fields.setdefault(&quot;data&quot;, []).append(value)
+        elif name in (&quot;event&quot;, &quot;id&quot;):
+            fields[name] = value</code></pre>
+<p><code>iter_lines()</code> yields lines, not events, so the code keeps fields until it sees the blank-line delimiter. The connect timeout limits how long establishing a connection may take; the read timeout limits how long a read can wait. Pick the read timeout based on the longest expected quiet period, and send heartbeats more often than the relevant network idle timeout.</p>
+<h2>Completion needs a signal</h2>
+<p>A closed connection does not tell you whether the work finished. The server may have completed normally, crashed after sending most of the output, or been cut off by a proxy. Give the protocol an explicit terminal event such as <code>done</code> or <code>error</code>. Mark the response complete only after receiving <code>done</code>. If the connection ends first, classify it as interrupted.</p>
+<p>Validate authentication and request inputs before starting the response. Once HTTP headers have been sent, the server cannot change the status code to report a later failure. If the stream is still writable, send an <code>error</code> event with a safe message and a request ID that can be matched to server logs. Do not put provider credentials or internal exception details in that event.</p>
+<p>A minimal SSE server can look like this:</p>
+<pre><code class="language-python">import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = &quot;HTTP/1.1&quot;
+
+    def do_GET(self):
+        if self.path != &quot;/events&quot;:
+            self.send_error(404)
+            return
+
+        self.send_response(200)
+        self.send_header(&quot;Content-Type&quot;, &quot;text/event-stream; charset=utf-8&quot;)
+        self.send_header(&quot;Cache-Control&quot;, &quot;no-cache, no-transform&quot;)
+        self.send_header(&quot;X-Accel-Buffering&quot;, &quot;no&quot;)
+        self.end_headers()
+
+        try:
+            for word in (&quot;A&quot;, &quot;stream&quot;, &quot;is&quot;, &quot;a&quot;, &quot;sequence.&quot;):
+                payload = json.dumps({&quot;text&quot;: word})
+                self.wfile.write(f&quot;data: {payload}\n\n&quot;.encode(&quot;utf-8&quot;))
+                self.wfile.flush()
+
+            self.wfile.write(b&quot;event: done\ndata: {}\n\n&quot;)
+            self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            return
+
+    def log_message(self, format, *args):
+        pass
+
+ThreadingHTTPServer((&quot;127.0.0.1&quot;, 8000), Handler).serve_forever()</code></pre>
+<p>Save this as a Python file and run it, then point the client above at <code>/events</code>. It demonstrates framing and flushing, but it is not a production server: production code also needs authentication, request limits, logging, and a server or hosting platform that supports long-lived responses.</p>
+<h2>Check the whole delivery path</h2>
+<p>Calling <code>flush()</code> only asks your application server to send buffered bytes onward. Compression middleware, a reverse proxy, a CDN, or the hosting platform can still buffer them. SSE responses usually need <code>Content-Type: text/event-stream</code>. <code>Cache-Control: no-cache, no-transform</code> and, for nginx, <code>X-Accel-Buffering: no</code> can help, but headers do not guarantee that every intermediary will stream.</p>
+<p>Test through the deployed route, not only on localhost. For example, <code>curl -N https://your-host.example/events</code> disables curl’s output buffering so you can see whether events arrive incrementally. Check the actual production configuration for response buffering, maximum connection duration, and idle timeouts. If a platform closes an otherwise healthy connection after a fixed period, heartbeats may help with idle timeouts but cannot extend a hard maximum duration.</p>
+<h2>Treat interruption as a normal outcome</h2>
+<p>A disconnected browser should not leave costly upstream work running. Propagate cancellation from the client connection to the operation that produces the response. Set a maximum duration, limit output size, and stop producing data if the client has gone away. Also respect backpressure: if a client reads slowly, the server should pause or cancel work instead of piling bytes into an unbounded queue.</p>
+<p>Retries need the same care. Repeating a request may produce different output, duplicate side effects, or add cost. Do not silently append a fresh result to partial text. If retrying is safe, make the retry explicit or replace the partial result. For resumable delivery, store events and replay them from a cursor or event ID; an SSE connection by itself does not retain history.</p>
+<h2>Detect incomplete output</h2>
+<p>Record a request ID, duration, time to first content, outcome, retry count, and any provider finish reason or output limit. Classify a response as incomplete if it ends without the terminal event, times out, hits an output limit, or fails task-specific validation. A plausible last sentence is not proof of completion.</p>
+<p>For structured output, parse and validate the completed result before treating it as usable. If parsing fails, keep the partial result for diagnostics and return a controlled error or make one bounded repair attempt. For tasks with a required closing marker or section, validate that requirement explicitly.</p>
+<p>Starting operational thresholds might be a 30-second idle timeout, at most one retry, and an alert when incomplete responses exceed 2% over 15 minutes with at least 50 requests. These are examples to tune by workload and provider. A small sample can make percentages misleading; compare similar requests and inspect output-limit hits separately. Respect rate-limit responses and <code>Retry-After</code>, and use backoff with jitter if a retry is appropriate.</p>
+<h2>Keep the interface honest</h2>
+<p>Partial Markdown is often malformed while it streams: an unfinished code fence can change how following text renders. For a simpler interface, show escaped plain text during generation and format it after <code>done</code>. If rendering Markdown incrementally, throttle updates, sanitize the result, and render once more at completion. Treat streamed content as untrusted, especially links and generated HTML.</p>
+<p>Batch UI updates rather than rerendering for every token. Updating every 50–100 milliseconds is a reasonable starting point; adjust it based on the interface and device. Show a clear in-progress state, distinguish interruption from success, and make partial content visibly provisional.</p>
+<p>Use SSE when the server sends events in one direction. Native <code>EventSource</code> is convenient for GET requests, but it cannot send a request body or arbitrary authorization headers. Streamed <code>fetch()</code> works well when the client needs a POST body or custom headers; it still requires correct framing and parsing. Choose WebSockets when the application needs ongoing two-way communication, not just incremental server output.</p>
+<h2>Checklist</h2>
+<ul><li>Define event types, payloads, ordering, and the terminal event.</li><li>Parse complete protocol frames, not raw network chunks.</li><li>Test split characters, fragmented events, and multiple events per read.</li><li>Verify streaming through the deployed proxy and hosting path.</li><li>Bound idle time, total duration, output size, and queued data.</li><li>Cancel upstream work when the client disconnects.</li><li>Treat EOF before <code>done</code> as incomplete, and validate completed output.</li><li>Make retry behavior explicit and safe for the operation.</li><li>Render streamed content as untrusted and batch interface updates.</li></ul>
+<p><a href="/blog/">← All writing</a></p></main>
+<footer>© 2026 Elena Marsh · <a href="/feed.xml">RSS</a> · <a href="https://github.com/elenamarsh-dev">github.com/elenamarsh-dev</a></footer>
+</div></body></html>

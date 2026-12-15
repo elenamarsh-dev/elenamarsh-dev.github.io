@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Writing — Elena Marsh</title>
+<meta name="description" content="Notes on building reliable LLM tools: API clients, agents, streaming, structured outputs, and evaluation.">
+<link rel="alternate" type="application/rss+xml" title="Elena Marsh — Writing" href="/feed.xml">
+<style>
+:root{--accent:#0f766e;--accent-dark:#115e59;--ink:#1f2937;--muted:#5b6472;--bg:#fbfcfc;--card:#fff;--line:#e3e8e8;--code-bg:#f1f5f5}
+@media(prefers-color-scheme:dark){:root{--accent:#2dd4bf;--accent-dark:#5eead4;--ink:#e5e7eb;--muted:#9ca3af;--bg:#111827;--card:#1f2937;--line:#374151;--code-bg:#0b1220}}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--ink);line-height:1.65}
+.wrap{max-width:720px;margin:0 auto;padding:0 20px}
+header.site{padding:28px 0 18px;border-bottom:3px solid var(--accent);margin-bottom:36px;display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px}
+header.site .name{font-size:1.3rem;font-weight:700;color:var(--ink)}nav a{margin-left:18px}
+a{color:var(--accent-dark);text-decoration:none}a:hover{text-decoration:underline}
+h1{line-height:1.2;letter-spacing:-.02em}h2{margin-top:1.6em}
+.meta{color:var(--muted);font-size:.92rem}
+.card{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:6px;padding:14px 18px;margin-bottom:12px}
+.card h3{margin:0 0 4px}.card p{margin:0;color:var(--muted)}
+pre{background:var(--code-bg);border:1px solid var(--line);border-radius:6px;padding:14px;overflow-x:auto;font-size:.88rem;line-height:1.5}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.92em}
+p code,li code{background:var(--code-bg);padding:1px 5px;border-radius:4px}
+blockquote{border-left:4px solid var(--accent);margin:1em 0;padding:.2em 1em;color:var(--muted)}
+footer{border-top:1px solid var(--line);margin-top:48px;padding:20px 0 40px;color:var(--muted);font-size:.9rem}
+</style></head><body><div class="wrap">
+<header class="site"><a class="name" href="/">Elena Marsh</a>
+<nav><a href="/blog/">Writing</a><a href="/#projects">Projects</a><a href="https://github.com/elenamarsh-dev">GitHub</a></nav></header>
+<main><h1>Writing</h1><p>Practical notes on building small, reliable tools around LLM APIs — the failure modes included.</p><div class="card"><h3><a href="/blog/resilient-llm-api-client/">Building a Resilient OpenAI-Compatible API Client</a></h3><p>Retries, timeouts, and idempotency: the boring layer that decides whether your LLM feature survives a bad afternoon at the provider.</p><p class="meta">2026-12-15</p></div>
+<div class="card"><h3><a href="/blog/streaming-responses-without-tears/">Streaming Responses Without Tears</a></h3><p>Parsing SSE deltas, handling truncation, and knowing when a stream is actually finished.</p><p class="meta">2026-12-15</p></div>
+<div class="card"><h3><a href="/blog/minimal-agent-loop-python/">A Minimal Agent Loop in Python</a></h3><p>Tool calling, termination conditions, and budgets in about a hundred lines you can actually read.</p><p class="meta">2026-12-15</p></div>
+<div class="card"><h3><a href="/blog/structured-outputs-json-repair/">Structured Outputs and JSON Repair</a></h3><p>Schema validation, bounded repair loops, and what to do when the model hands you almost-JSON.</p><p class="meta">2026-12-15</p></div>
+<div class="card"><h3><a href="/blog/context-window-management/">Context Window Management for Long Tasks</a></h3><p>Budgeting tokens across system prompt, history, tools, and output so long tasks degrade gracefully.</p><p class="meta">2026-12-15</p></div>
+<div class="card"><h3><a href="/blog/fallback-chains-model-providers/">Fallback Chains Across Model Providers</a></h3><p>Routing across providers without silently changing behaviour: capability tiers, health checks, and honest degradation.</p><p class="meta">2026-12-15</p></div>
+<div class="card"><h3><a href="/blog/evaluating-llm-outputs-on-a-budget/">Evaluating LLM Outputs on a Budget</a></h3><p>Small golden sets, canary prompts, and cheap checks that catch regressions and silent model swaps.</p><p class="meta">2026-12-15</p></div>
+<div class="card"><h3><a href="/blog/headless-browser-snapshots-playwright/">Headless Browser Snapshots with Playwright</a></h3><p>Full-page screenshots plus clean text snapshots: waiting strategies, cleanup, and deterministic captures.</p><p class="meta">2026-12-15</p></div></main>
+<footer>© 2026 Elena Marsh · <a href="/feed.xml">RSS</a> · <a href="https://github.com/elenamarsh-dev">github.com/elenamarsh-dev</a></footer>
+</div></body></html>

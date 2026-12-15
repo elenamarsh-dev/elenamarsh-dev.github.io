@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A Minimal Agent Loop in Python — Elena Marsh</title>
+<meta name="description" content="Tool calling, termination conditions, and budgets in about a hundred lines you can actually read.">
+<link rel="alternate" type="application/rss+xml" title="Elena Marsh — Writing" href="/feed.xml">
+<style>
+:root{--accent:#0f766e;--accent-dark:#115e59;--ink:#1f2937;--muted:#5b6472;--bg:#fbfcfc;--card:#fff;--line:#e3e8e8;--code-bg:#f1f5f5}
+@media(prefers-color-scheme:dark){:root{--accent:#2dd4bf;--accent-dark:#5eead4;--ink:#e5e7eb;--muted:#9ca3af;--bg:#111827;--card:#1f2937;--line:#374151;--code-bg:#0b1220}}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--ink);line-height:1.65}
+.wrap{max-width:720px;margin:0 auto;padding:0 20px}
+header.site{padding:28px 0 18px;border-bottom:3px solid var(--accent);margin-bottom:36px;display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px}
+header.site .name{font-size:1.3rem;font-weight:700;color:var(--ink)}nav a{margin-left:18px}
+a{color:var(--accent-dark);text-decoration:none}a:hover{text-decoration:underline}
+h1{line-height:1.2;letter-spacing:-.02em}h2{margin-top:1.6em}
+.meta{color:var(--muted);font-size:.92rem}
+.card{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:6px;padding:14px 18px;margin-bottom:12px}
+.card h3{margin:0 0 4px}.card p{margin:0;color:var(--muted)}
+pre{background:var(--code-bg);border:1px solid var(--line);border-radius:6px;padding:14px;overflow-x:auto;font-size:.88rem;line-height:1.5}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.92em}
+p code,li code{background:var(--code-bg);padding:1px 5px;border-radius:4px}
+blockquote{border-left:4px solid var(--accent);margin:1em 0;padding:.2em 1em;color:var(--muted)}
+footer{border-top:1px solid var(--line);margin-top:48px;padding:20px 0 40px;color:var(--muted);font-size:.9rem}
+</style></head><body><div class="wrap">
+<header class="site"><a class="name" href="/">Elena Marsh</a>
+<nav><a href="/blog/">Writing</a><a href="/#projects">Projects</a><a href="https://github.com/elenamarsh-dev">GitHub</a></nav></header>
+<main><p class="meta">2026-12-15 · 1493 words</p>
+<h1>A Minimal Agent Loop in Python</h1>
+<p>An agent loop is a small control flow that lets a model choose between answering and calling a tool. The useful engineering work is around that loop: define a strict message format, limit what tools can do, handle failures as data, and stop predictably when the task is complete or the budget is exhausted.</p>
+<h2>The basic shape</h2>
+<p>A minimal loop has four parts:</p>
+<ol><li>Send the task and available context to the model.</li><li>Inspect the model’s response.</li><li>Either return a final answer or execute one requested tool.</li><li>Send the tool result back and repeat.</li></ol>
+<p>The model should return a structured response. For example:</p>
+<pre><code class="language-json">{&quot;type&quot;: &quot;tool_call&quot;, &quot;name&quot;: &quot;read_file&quot;, &quot;arguments&quot;: {&quot;path&quot;: &quot;README.md&quot;}}</code></pre>
+<p>When it is finished, it should return:</p>
+<pre><code class="language-json">{&quot;type&quot;: &quot;final&quot;, &quot;answer&quot;: &quot;The requested summary is ready.&quot;}</code></pre>
+<p>The exact API format depends on the model provider. Keep that provider specific translation in a small adapter. The rest of the application can work with the two response types above.</p>
+<p>A model response is untrusted input. It can contain an unknown tool name, missing arguments, the wrong data type, an oversized value, or malformed JSON. Validate it before calling anything.</p>
+<h2>Start with narrow tools</h2>
+<p>The easiest tool to secure is one that has a small purpose and a small input surface. A <code>read_file</code> tool that can read files under one directory is easier to reason about than a general shell tool.</p>
+<p>This example allows reads below a <code>workspace</code> directory and limits the returned content to 6,000 characters:</p>
+<pre><code class="language-python">from pathlib import Path
+
+ROOT = Path(&quot;workspace&quot;).resolve()
+MAX_OUTPUT = 6000
+
+def read_file(arguments):
+    if not isinstance(arguments, dict):
+        raise ValueError(&quot;arguments must be an object&quot;)
+
+    path = arguments.get(&quot;path&quot;)
+    if not isinstance(path, str) or not path:
+        raise ValueError(&quot;path must be a non-empty string&quot;)
+
+    candidate = (ROOT / path).resolve()
+    if candidate == ROOT or ROOT not in candidate.parents:
+        raise ValueError(&quot;path is outside the workspace&quot;)
+
+    text = candidate.read_bytes()[:MAX_OUTPUT].decode(&quot;utf-8&quot;, errors=&quot;replace&quot;)
+    return text
+
+TOOLS = {&quot;read_file&quot;: read_file}
+
+def run_tool(call):
+    if not isinstance(call, dict):
+        raise ValueError(&quot;tool call must be an object&quot;)
+
+    name = call.get(&quot;name&quot;)
+    arguments = call.get(&quot;arguments&quot;, {})
+
+    if not isinstance(name, str) or name not in TOOLS:
+        raise ValueError(f&quot;unknown tool: {name!r}&quot;)
+
+    result = TOOLS[name](arguments)
+    if not isinstance(result, str):
+        raise TypeError(&quot;tool results must be strings&quot;)
+
+    return result[:MAX_OUTPUT]</code></pre>
+<p>Resolving the path before checking it matters. A simple string check can be defeated with values such as <code>workspace/../secrets.txt</code> or a symlink pointing outside the workspace.</p>
+<p>Each additional tool should have a similarly clear boundary. A database tool might accept a record ID instead of arbitrary SQL. A network tool should allow only approved domains and use finite connect and read timeouts. With <code>requests</code>, for example, use a timeout such as <code>timeout=(3, 10)</code> rather than allowing a request to wait forever.</p>
+<p>Tools that change state require more care. Sending an email, deleting a file, publishing content, or charging a payment should have an explicit confirmation step and a way to verify the outcome. A model saying “sent” is not proof that the external action succeeded.</p>
+<h2>The loop needs a budget</h2>
+<p>The loop should have a hard step limit. Eight tool calls is a reasonable default for a small task, although a multi-file investigation may need more. A limit of zero would prevent useful work; an unlimited loop turns a model mistake into unbounded latency and cost.</p>
+<p>The loop below accepts a <code>model</code> callable. The callable receives the conversation and returns one of the structured dictionaries described above. This keeps the control flow independent of a particular provider SDK.</p>
+<pre><code class="language-python">import json
+
+def run_agent(task, model, max_steps=8):
+    messages = [{&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: task}]
+    seen_calls = set()
+
+    for step in range(max_steps):
+        reply = model(messages)
+
+        if not isinstance(reply, dict):
+            raise ValueError(&quot;model response must be an object&quot;)
+
+        kind = reply.get(&quot;type&quot;)
+
+        if kind == &quot;final&quot;:
+            answer = reply.get(&quot;answer&quot;)
+            if not isinstance(answer, str) or not answer.strip():
+                raise ValueError(&quot;final response needs a non-empty answer&quot;)
+
+            return {
+                &quot;status&quot;: &quot;complete&quot;,
+                &quot;answer&quot;: answer,
+                &quot;steps&quot;: step + 1,
+            }
+
+        if kind != &quot;tool_call&quot;:
+            raise ValueError(f&quot;unknown response type: {kind!r}&quot;)
+
+        call = {
+            &quot;name&quot;: reply.get(&quot;name&quot;),
+            &quot;arguments&quot;: reply.get(&quot;arguments&quot;, {}),
+        }
+        signature = json.dumps(call, sort_keys=True)
+
+        if signature in seen_calls:
+            return {
+                &quot;status&quot;: &quot;incomplete&quot;,
+                &quot;reason&quot;: &quot;the model repeated an identical tool call&quot;,
+                &quot;transcript&quot;: messages,
+            }
+        seen_calls.add(signature)
+
+        messages.append({&quot;role&quot;: &quot;assistant&quot;, &quot;content&quot;: reply})
+
+        try:
+            result = run_tool(call)
+        except (ValueError, TypeError, OSError, UnicodeError) as error:
+            result = f&quot;ERROR: {type(error).__name__}: {error}&quot;
+
+        messages.append({
+            &quot;role&quot;: &quot;tool&quot;,
+            &quot;name&quot;: call[&quot;name&quot;],
+            &quot;content&quot;: result,
+        })
+
+    return {
+        &quot;status&quot;: &quot;incomplete&quot;,
+        &quot;reason&quot;: f&quot;step limit of {max_steps} reached&quot;,
+        &quot;transcript&quot;: messages,
+    }</code></pre>
+<p>A tool failure becomes a clear error result that the model can interpret. It may correct the arguments, choose another tool, or explain that it cannot continue. Returning an empty string hides the failure and encourages the model to invent an answer.</p>
+<p>The example stops on an identical tool call. That catches a common infinite retry pattern: the model requests the same invalid operation repeatedly. Repetition detection should be adapted to the task. Repeating a read may be useful if the file could change, while repeating a failed payment request could create a duplicate charge. For consequential actions, record an operation ID and treat an unknown result as a state that needs reconciliation, not as permission to retry blindly.</p>
+<h2>Completion means more than a final message</h2>
+<p>A <code>final</code> response is a useful protocol signal, but it is not sufficient proof that the requested outcome exists. Models can claim success too early.</p>
+<p>Add checks outside the model when the task has an observable result. If the agent edits a file, verify that the file exists and contains the expected sections. If it creates a record, retrieve the record and check its ID. If it downloads an artifact, verify its size and format. These checks should be ordinary Python code with clear failure messages.</p>
+<p>For tasks without a reliable external check, require the final response to include the result and a short status summary. The application can reject an empty answer, but it cannot automatically judge every claim inside the answer.</p>
+<p>There are three useful stopping conditions:</p>
+<ul><li>The model returns a valid final response.</li><li>A required external condition passes.</li><li>A safety or resource budget is exhausted.</li></ul>
+<p>When the second or third condition stops the loop, return an incomplete status. Include the reason and enough transcript or partial output for the caller to decide what happens next. Never silently turn “ran out of steps” into “completed successfully.”</p>
+<h2>Handle temporary failures carefully</h2>
+<p>Retries are useful for temporary network failures, rate limits, and service unavailability. They are dangerous when the operation may already have succeeded.</p>
+<p>Use a small capped retry policy, such as two retries with delays of 0.5 and 1.5 seconds. Retry only errors that the adapter can identify as temporary. A timeout while reading a response does not always mean that a write failed; the server may have processed it before the connection broke.</p>
+<p>For read-only operations, a retry is usually straightforward. For writes, use an idempotency key when the external service supports one, or check the resulting state before trying again. The agent loop should receive a concise error such as <code>temporary network failure</code> or <code>operation status unknown</code>, rather than a large stack trace.</p>
+<p>Keep tool output bounded. A file read, web page, browser console, or command log can consume the entire model context. Truncate output at the tool boundary and say that truncation occurred. A useful error or summary is better than silently dropping the end of a result.</p>
+<h2>Logging and permissions</h2>
+<p>Log each step with the tool name, elapsed time, success or failure, and a request identifier. Avoid logging raw prompts, authorization headers, cookies, or complete tool results by default. Logs are often stored longer and accessed by more people than the agent conversation.</p>
+<p>Give the model only the tools needed for the current task. Read-only tools can often run automatically. Actions that send messages, modify production data, spend money, or delete information should require an explicit application-level approval. The approval decision belongs in the program that owns the side effect, where it can be audited and enforced consistently.</p>
+<p>A minimal loop is enough to build a useful prototype, but reliability comes from its boundaries. Strict response validation, narrow tools, finite budgets, honest error messages, and observable completion checks prevent most failures before they become expensive or confusing.</p>
+<h2>Checklist</h2>
+<ul><li>[ ] Define explicit <code>tool_call</code> and <code>final</code> response formats.</li><li>[ ] Validate tool names, argument types, and argument limits.</li><li>[ ] Restrict file, network, database, and browser access.</li><li>[ ] Set a hard step limit, such as eight calls.</li><li>[ ] Cap tool output before adding it to the conversation.</li><li>[ ] Return tool failures as clear error results.</li><li>[ ] Detect repeated calls and unchanged failures.</li><li>[ ] Retry only bounded, known temporary failures.</li><li>[ ] Verify important outcomes outside the model.</li><li>[ ] Report incomplete work when a budget or safety rule stops the loop.</li><li>[ ] Keep secrets out of prompts and logs.</li></ul>
+<p><a href="/blog/">← All writing</a></p></main>
+<footer>© 2026 Elena Marsh · <a href="/feed.xml">RSS</a> · <a href="https://github.com/elenamarsh-dev">github.com/elenamarsh-dev</a></footer>
+</div></body></html>

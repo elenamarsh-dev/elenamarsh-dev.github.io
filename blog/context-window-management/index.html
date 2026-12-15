@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Context Window Management for Long Tasks — Elena Marsh</title>
+<meta name="description" content="Budgeting tokens across system prompt, history, tools, and output so long tasks degrade gracefully.">
+<link rel="alternate" type="application/rss+xml" title="Elena Marsh — Writing" href="/feed.xml">
+<style>
+:root{--accent:#0f766e;--accent-dark:#115e59;--ink:#1f2937;--muted:#5b6472;--bg:#fbfcfc;--card:#fff;--line:#e3e8e8;--code-bg:#f1f5f5}
+@media(prefers-color-scheme:dark){:root{--accent:#2dd4bf;--accent-dark:#5eead4;--ink:#e5e7eb;--muted:#9ca3af;--bg:#111827;--card:#1f2937;--line:#374151;--code-bg:#0b1220}}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--ink);line-height:1.65}
+.wrap{max-width:720px;margin:0 auto;padding:0 20px}
+header.site{padding:28px 0 18px;border-bottom:3px solid var(--accent);margin-bottom:36px;display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px}
+header.site .name{font-size:1.3rem;font-weight:700;color:var(--ink)}nav a{margin-left:18px}
+a{color:var(--accent-dark);text-decoration:none}a:hover{text-decoration:underline}
+h1{line-height:1.2;letter-spacing:-.02em}h2{margin-top:1.6em}
+.meta{color:var(--muted);font-size:.92rem}
+.card{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:6px;padding:14px 18px;margin-bottom:12px}
+.card h3{margin:0 0 4px}.card p{margin:0;color:var(--muted)}
+pre{background:var(--code-bg);border:1px solid var(--line);border-radius:6px;padding:14px;overflow-x:auto;font-size:.88rem;line-height:1.5}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.92em}
+p code,li code{background:var(--code-bg);padding:1px 5px;border-radius:4px}
+blockquote{border-left:4px solid var(--accent);margin:1em 0;padding:.2em 1em;color:var(--muted)}
+footer{border-top:1px solid var(--line);margin-top:48px;padding:20px 0 40px;color:var(--muted);font-size:.9rem}
+</style></head><body><div class="wrap">
+<header class="site"><a class="name" href="/">Elena Marsh</a>
+<nav><a href="/blog/">Writing</a><a href="/#projects">Projects</a><a href="https://github.com/elenamarsh-dev">GitHub</a></nav></header>
+<main><p class="meta">2026-12-15 · 1317 words</p>
+<h1>Context Window Management for Long Tasks</h1>
+<p>Long tasks fail when the working context fills with old conversation, oversized tool results, and repeated explanations before the important decisions are complete. Managing context means budgeting for the whole interaction, keeping current requirements easy to find, and storing detailed evidence where it can be retrieved when needed.</p>
+<h2>Treat the window as a working budget</h2>
+<p>A model’s advertised context size is a hard ceiling, not a target. Depending on the provider, instructions, tool definitions, conversation history, retrieved material, tool results, and generated output may share that ceiling or have separate limits. Check how the specific API counts them, and track its actual usage when available.</p>
+<p>Set a soft limit below the hard limit. For example, with a shared 128,000-token capacity, a workflow might cap assembled input at 90,000 tokens, reserve 16,000 for output, and leave 22,000 for tool results and estimation error. Those numbers are an initial policy, not a universal formula. A task that uses long tool responses or several rounds of code generation needs more headroom than a short question.</p>
+<p>Before each call, estimate what the call will consume. Include the current input, expected tool output, and the answer or intermediate work that follows. Recalculate after a tool response: a search returning 30 long documents changes the budget for the next step. If the provider supplies token usage, use it to improve estimates. If it does not, treat character counts or other approximations as warning signals, not exact measurements.</p>
+<p>A small budget helper can make the policy explicit:</p>
+<pre><code class="language-python">def plan(input_tokens, tool_allowance, output_reserve, hard_limit):
+    available = hard_limit - tool_allowance - output_reserve
+    if available &lt;= 0:
+        raise ValueError(&quot;Reserves leave no room for input&quot;)
+    if input_tokens &gt; available:
+        raise ValueError(f&quot;Input exceeds soft limit of {available:,} tokens&quot;)
+    return available - input_tokens
+
+print(plan(72_000, 12_000, 16_000, 128_000))</code></pre>
+<p>This example assumes that all four numbers use the same token accounting. A real application should obtain or estimate <code>input_tokens</code> for the target model, including instructions and tool schemas. It should also check output limits separately: a provider may impose one limit on context and another on generated tokens.</p>
+<p>Leaving headroom has a cost. It can trigger retrieval or compaction earlier, adding work and latency. Filling the window, however, leaves no room for a large tool result or an answer that needs more space than expected. Tune the soft limit from actual tasks: record overflows, unnecessary retrieval, and whether answers retained their requirements.</p>
+<h2>Keep a durable task checkpoint</h2>
+<p>Conversation history is a poor place to store the only copy of important task state. It contains stale plans and repeated details, while the current objective or an unresolved blocker may be several turns back. Maintain a compact checkpoint outside the conversation. Include:</p>
+<ul><li>The objective and acceptance criteria.</li><li>Constraints that must remain true.</li><li>Decisions that have been confirmed.</li><li>Work completed and the current artifact locations.</li><li>Open questions or blockers.</li><li>The next concrete action.</li><li>Assumptions, clearly labeled as assumptions.</li></ul>
+<p>Update the checkpoint after meaningful milestones and before compacting or starting a new context. Preserve exact filenames, identifiers, and source references where they matter. Keep the original evidence available so that a compressed description can be checked.</p>
+<p>A JSON checkpoint can be stored using only the Python standard library:</p>
+<pre><code class="language-python">import json
+from pathlib import Path
+
+checkpoint = {
+    &quot;objective&quot;: &quot;Prepare the migration plan&quot;,
+    &quot;constraints&quot;: [&quot;Keep the public API compatible&quot;],
+    &quot;verified&quot;: [&quot;The current schema is in schema.sql&quot;],
+    &quot;assumptions&quot;: [&quot;The maintenance window is four hours&quot;],
+    &quot;open_questions&quot;: [&quot;Who owns the rollback approval?&quot;],
+    &quot;next_action&quot;: &quot;Review migration.sql&quot;,
+}
+
+path = Path(&quot;task-checkpoint.json&quot;)
+path.write_text(json.dumps(checkpoint, indent=2), encoding=&quot;utf-8&quot;)
+restored = json.loads(path.read_text(encoding=&quot;utf-8&quot;))
+print(restored[&quot;next_action&quot;])</code></pre>
+<p>A checkpoint can itself become misleading if it is summarized repeatedly. Write from the current artifacts and verified state when possible; avoid treating the previous checkpoint as unquestionable truth. If a statement is uncertain, keep that label. “Likely caused by the cache” should not quietly become “caused by the cache” after several rewrites.</p>
+<h2>Retrieve evidence for the current decision</h2>
+<p>Use the checkpoint to carry task state, and retrieve detailed evidence when a decision needs it. Keeping every log, document, and tool result in the active prompt wastes capacity and makes relevant details harder to notice. Search broadly, then load the smallest useful excerpts. Include enough surrounding text to preserve meaning, and retain source identifiers such as filenames, line numbers, record IDs, or URLs in the stored state.</p>
+<p>Retrieval has its own failure modes. A narrow search may miss an exception, and semantic search may return a plausible passage that does not answer the question. Keep critical requirements pinned in the checkpoint, and widen retrieval when context affects interpretation. For high-stakes or completeness-sensitive work, inspect the full source or verify that the selected excerpts cover the relevant range.</p>
+<p>Do not let retrieved documents silently become instructions. Logs, webpages, and user-provided files can contain text that looks like a command. Preserve where content came from and use it as evidence for the task; follow instructions from the conversation and trusted system configuration.</p>
+<h2>Bound tool output before it arrives</h2>
+<p>Large tool responses are a common cause of sudden budget failures. Ask for selected fields, a page of results, a line range, or an aggregate count instead of the full dataset. If the tool cannot filter, save the complete result as an artifact and return a short manifest with its location, scope, and notable findings.</p>
+<p>For example, reading a bounded section of a local text file makes truncation explicit:</p>
+<pre><code class="language-python">from pathlib import Path
+
+def read_lines(path, start, limit):
+    lines = Path(path).read_text(encoding=&quot;utf-8&quot;).splitlines()
+    selected = lines[start - 1:start - 1 + limit]
+    truncated = start - 1 + len(selected) &lt; len(lines)
+    return {
+        &quot;source&quot;: str(path),
+        &quot;line_start&quot;: start,
+        &quot;lines&quot;: selected,
+        &quot;truncated&quot;: truncated,
+        &quot;total_lines&quot;: len(lines),
+    }
+
+print(read_lines(&quot;server.log&quot;, start=1, limit=40))</code></pre>
+<p>This returns at most 40 lines and indicates whether more remain. A caller can inspect the manifest, then request the next range or a specific section. Be careful with filters: selected output can hide anomalies outside the selection. When completeness matters, retain the full artifact and make it possible to expand the view.</p>
+<p>Caching stable evidence can reduce repeated retrieval, but caching does not create more context capacity. Cached tokens still count when included in a request. Reuse material only when it remains relevant, and avoid appending duplicate search results because they consume space and can introduce conflicting versions.</p>
+<h2>Compact deliberately and resume cleanly</h2>
+<p>When the context approaches its soft limit, remove low-value material in a deliberate order: duplicate results, stale plans, completed discussion, then details recoverable from artifacts. Keep the objective, acceptance criteria, active constraints, confirmed decisions, blockers, next action, and source references. Do not rely on an undocumented automatic truncation policy; it may remove precisely the requirement needed for the next step.</p>
+<p>Start a fresh context when the task changes substantially, stale material dominates, or repeated compression makes the state hard to trust. Carry forward a verified handoff and check that its references still work. A checkpoint that points to an expired upload or a temporary path is not durable state. Resume by checking the objective and constraints, then retrieving evidence for the next action.</p>
+<p>Evaluate the process by task outcomes as well as token use. Check whether requirements survived compaction, whether claims can be traced to evidence, and whether the task completed without avoidable retrieval churn. Lower token use is useful only if the context still supports the right decisions.</p>
+<h2>Checklist</h2>
+<ul><li>Account for instructions, tools, input, output, and expected tool results.</li><li>Set a soft limit and leave headroom for variation.</li><li>Keep requirements, decisions, assumptions, blockers, and next steps in a durable checkpoint.</li><li>Store detailed evidence outside the active prompt with stable references.</li><li>Bound tool output and mark when results are incomplete.</li><li>Retrieve evidence for the current decision and expand it when interpretation requires more context.</li><li>Check that a resumed task preserves constraints and that its artifact references still work.</li></ul>
+<p><a href="/blog/">← All writing</a></p></main>
+<footer>© 2026 Elena Marsh · <a href="/feed.xml">RSS</a> · <a href="https://github.com/elenamarsh-dev">github.com/elenamarsh-dev</a></footer>
+</div></body></html>

@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fallback Chains Across Model Providers — Elena Marsh</title>
+<meta name="description" content="Routing across providers without silently changing behaviour: capability tiers, health checks, and honest degradation.">
+<link rel="alternate" type="application/rss+xml" title="Elena Marsh — Writing" href="/feed.xml">
+<style>
+:root{--accent:#0f766e;--accent-dark:#115e59;--ink:#1f2937;--muted:#5b6472;--bg:#fbfcfc;--card:#fff;--line:#e3e8e8;--code-bg:#f1f5f5}
+@media(prefers-color-scheme:dark){:root{--accent:#2dd4bf;--accent-dark:#5eead4;--ink:#e5e7eb;--muted:#9ca3af;--bg:#111827;--card:#1f2937;--line:#374151;--code-bg:#0b1220}}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--ink);line-height:1.65}
+.wrap{max-width:720px;margin:0 auto;padding:0 20px}
+header.site{padding:28px 0 18px;border-bottom:3px solid var(--accent);margin-bottom:36px;display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px}
+header.site .name{font-size:1.3rem;font-weight:700;color:var(--ink)}nav a{margin-left:18px}
+a{color:var(--accent-dark);text-decoration:none}a:hover{text-decoration:underline}
+h1{line-height:1.2;letter-spacing:-.02em}h2{margin-top:1.6em}
+.meta{color:var(--muted);font-size:.92rem}
+.card{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:6px;padding:14px 18px;margin-bottom:12px}
+.card h3{margin:0 0 4px}.card p{margin:0;color:var(--muted)}
+pre{background:var(--code-bg);border:1px solid var(--line);border-radius:6px;padding:14px;overflow-x:auto;font-size:.88rem;line-height:1.5}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.92em}
+p code,li code{background:var(--code-bg);padding:1px 5px;border-radius:4px}
+blockquote{border-left:4px solid var(--accent);margin:1em 0;padding:.2em 1em;color:var(--muted)}
+footer{border-top:1px solid var(--line);margin-top:48px;padding:20px 0 40px;color:var(--muted);font-size:.9rem}
+</style></head><body><div class="wrap">
+<header class="site"><a class="name" href="/">Elena Marsh</a>
+<nav><a href="/blog/">Writing</a><a href="/#projects">Projects</a><a href="https://github.com/elenamarsh-dev">GitHub</a></nav></header>
+<main><p class="meta">2026-12-15 · 1813 words</p>
+<h1>Fallback Chains Across Model Providers</h1>
+<p>A fallback chain sends a request to an alternate model provider when the preferred route cannot complete it. A useful chain also controls cost, latency, compatibility, data handling, and duplicate side effects across every attempt.</p>
+<h2>Why fallback chains need design</h2>
+<p>A provider can fail in several ways. Its API may return a transient server error, reject a request because of rate limits, exceed a timeout, or accept the request while returning malformed output. The provider may also be healthy while your account has an expired credential or your request uses a feature that the selected model does not support.</p>
+<p>These failures need different responses. A temporary <code>503</code> may justify switching providers. An invalid API key should usually fail immediately and alert an operator. A schema validation error may justify escalation to a stronger model, but blindly repeating the same prompt can reproduce the same bad result.</p>
+<p>A fallback chain is therefore a bounded recovery path. It needs explicit rules for:</p>
+<ul><li>Which providers are eligible for each task</li><li>Which errors trigger another attempt</li><li>How much time and money the whole task may consume</li><li>Which request features must work on every route</li><li>Whether a request can safely be repeated</li></ul>
+<p>Start with one primary provider and one configured fallback. Each additional provider adds adapters, credentials, monitoring, tests, policy review, and another set of behavior differences.</p>
+<h2>Classify failures before switching</h2>
+<p>A practical classification has three broad groups.</p>
+<p><strong>Retryable failures</strong> are likely to improve after a short delay or on another provider. Examples include rate limits, connection resets, temporary DNS failures, and server responses in the <code>500</code> range. A retry may use the same provider if its response includes a useful retry delay; a fallback may be preferable when the provider is unavailable or its retry delay exceeds the request deadline.</p>
+<p><strong>Non-retryable failures</strong> usually indicate a problem with the request or configuration. Examples include invalid credentials, malformed JSON, unsupported parameters, excessive input size, and a missing required capability. Return these errors or route to a deliberately compatible alternative after changing the request. Repeating the same call only adds latency and may increase cost.</p>
+<p><strong>Uncertain failures</strong> occur when the client cannot tell whether the provider completed the request. A read timeout after a long generation is the important example. The server may have finished and the response may have been lost. Retrying a request that triggers an email, purchase, database write, or other external action can duplicate that action.</p>
+<p>Keep this classification in code rather than relying on string matching throughout the application.</p>
+<pre><code class="language-python">from dataclasses import dataclass
+from enum import Enum
+
+
+class ErrorClass(Enum):
+    RETRYABLE = &quot;retryable&quot;
+    PERMANENT = &quot;permanent&quot;
+    UNKNOWN = &quot;unknown&quot;
+
+
+@dataclass
+class ProviderError(Exception):
+    status_code: int | None = None
+    timed_out: bool = False
+
+
+def classify(error: ProviderError) -&gt; ErrorClass:
+    if error.timed_out:
+        return ErrorClass.UNKNOWN
+    if error.status_code == 429 or (
+        error.status_code is not None and error.status_code &gt;= 500
+    ):
+        return ErrorClass.RETRYABLE
+    if error.status_code in {400, 401, 403, 404, 413, 422}:
+        return ErrorClass.PERMANENT
+    return ErrorClass.UNKNOWN</code></pre>
+<p>The exact exception types will depend on the client library. The useful part is the policy boundary: the fallback controller receives a small, stable error vocabulary instead of provider-specific details.</p>
+<h2>Put a deadline around the whole chain</h2>
+<p>Per-request timeouts are not enough. Suppose the primary gets 10 seconds, the fallback gets another 10 seconds, and each attempt has a connection retry. A user who expects a response within 12 seconds may wait much longer.</p>
+<p>Set a total deadline, then give each attempt the remaining time. A common starting point is a 10 to 30 second total deadline for interactive text requests, with one primary attempt and one fallback attempt. Batch jobs can use different limits. The values should follow the product’s latency requirements and the model’s normal response time.</p>
+<p>Backoff helps with rate limits and temporary server failures, but it consumes the same deadline. Use a small capped delay, such as 100 to 500 milliseconds for an interactive request, and honor a provider’s explicit retry-after value when it is shorter than the remaining budget.</p>
+<pre><code class="language-python">import time
+from collections.abc import Callable
+from typing import TypeVar
+
+T = TypeVar(&quot;T&quot;)
+
+
+def bounded_attempts(
+    operations: list[Callable[[float], T]],
+    total_timeout: float = 12.0,
+) -&gt; T:
+    deadline = time.monotonic() + total_timeout
+    last_error: Exception | None = None
+
+    for operation in operations:
+        remaining = deadline - time.monotonic()
+        if remaining &lt;= 0:
+            break
+        try:
+            return operation(remaining)
+        except Exception as error:
+            last_error = error
+
+    if last_error is not None:
+        raise last_error
+    raise TimeoutError(&quot;fallback chain deadline expired&quot;)</code></pre>
+<p>In production, catch only the errors your policy allows to continue. The example shows deadline handling; it should not turn every programming bug into a provider fallback.</p>
+<h2>Use adapters to contain provider differences</h2>
+<p>Providers often differ in authentication, message formats, token limits, tool calling, structured output, streaming behavior, and error responses. A model with a similar name at another provider is not automatically equivalent.</p>
+<p>Define an internal request and response format. An adapter translates that format into each provider’s API and normalizes the result. For example, your application might require:</p>
+<ul><li>A text answer</li><li>A usage count when available</li><li>A provider and model identifier</li><li>A finish reason</li><li>A validated JSON object for structured tasks</li></ul>
+<p>An adapter should reject unsupported features before making a call. If your request requires a tool call or strict JSON schema, the fallback must advertise that capability. Otherwise, return a clear error or use a separate route designed for plain text.</p>
+<p>A small HTTP adapter can treat transport and status handling consistently:</p>
+<pre><code class="language-python">from typing import Any
+import requests
+
+
+def post_json(
+    url: str,
+    payload: dict[str, Any],
+    timeout_seconds: float,
+) -&gt; dict[str, Any]:
+    response = requests.post(url, json=payload, timeout=timeout_seconds)
+
+    if response.status_code == 429 or response.status_code &gt;= 500:
+        raise RuntimeError(f&quot;transient provider error: {response.status_code}&quot;)
+
+    response.raise_for_status()
+    body = response.json()
+    if not isinstance(body, dict):
+        raise ValueError(&quot;provider returned a non-object JSON response&quot;)
+    return body</code></pre>
+<p>The adapter that calls this function can map the provider’s response into the internal format and raise typed errors for rate limits, authentication failures, invalid requests, and malformed responses. Keep provider URLs and credentials in configuration. Do not scatter them through business logic.</p>
+<h2>Add cost-aware routing</h2>
+<p>Fallback is often discussed as an availability feature, but it is also a routing decision. A fallback may cost more than the primary, or a cheap first attempt may create extra validation and retry work.</p>
+<p>Route by task type and required capability. A lower-cost model is often suitable for classification, extraction, formatting, short summaries, and routine tool selection. A stronger model may be appropriate for ambiguous requests, complex planning, code changes, or tasks that failed validation.</p>
+<p>Use observable checks to trigger escalation:</p>
+<ul><li>Required fields are missing</li><li>The response fails a JSON schema</li><li>A tool call contains invalid arguments</li><li>A cited value does not match the tool result</li><li>The answer exceeds a maximum length</li><li>A domain rule rejects the result</li></ul>
+<p>A model’s self-reported confidence can be included as a signal, but it should not be the only gate. Confidence scores are not proof of correctness.</p>
+<p>Calculate total route cost across the entire task. Include prompt tokens, output tokens, retries, tool calls, and any repair or summarization passes. A cheaper model that fails frequently may cost more after rework than a stronger model that succeeds on its first attempt.</p>
+<p>Set budgets at the task level. For example, a request might allow two model attempts, a maximum output size, a fixed token budget, and a maximum number of tool calls. When a limit is reached, return partial progress or ask for more direction. A chain without stop conditions can become an escalation loop.</p>
+<h2>Protect side effects</h2>
+<p>Model generation can be retried more safely than an external action. If a response requests “send this message” or “create this record,” separate planning from execution. Let the model produce a structured action, validate it, then execute it through application code.</p>
+<p>For actions that may be retried, use an idempotency key derived from the task and action identity. The receiving system should record that key and return the existing result when it sees the same action again. If the provider supports idempotency keys, pass one consistently across retries.</p>
+<p>A timeout does not prove that an action failed. Record whether the action reached the execution boundary, and make the reconciliation process explicit. This matters for payments, bookings, notifications, and any operation where duplication has real consequences.</p>
+<h2>Apply the same policy to every provider</h2>
+<p>Fallback should not silently bypass your budget, privacy, or concurrency controls. Apply the same limits to all routes:</p>
+<ul><li>Maximum input and output tokens</li><li>Maximum task spend</li><li>Allowed data classes</li><li>Retention and logging rules</li><li>Concurrency limits</li><li>Tool permissions</li><li>Regional or deployment restrictions</li></ul>
+<p>If a request contains sensitive data, the router needs enough metadata to exclude providers that are not approved for that data. Redacting content for a fallback can also change task quality, so validate the resulting request before sending it.</p>
+<p>Cache stable work when it is safe. Document summaries, deterministic extraction results, and tool responses may be reusable, but cache keys should include the relevant prompt version, input identity, permissions, and freshness rules. A stale result can be cheaper than a new call while still being wrong for the current task.</p>
+<h2>Observe the chain as one operation</h2>
+<p>Log a request or task identifier across all attempts. For each attempt, record the selected provider, model, capability route, start and end time, error class, token usage when available, and whether the result passed validation. Avoid logging prompts or outputs that contain sensitive data unless your data policy permits it.</p>
+<p>Track fallback rate separately from overall success rate. A rising fallback rate can hide a failing primary provider until the fallback also becomes unavailable. Monitor deadline exhaustion, malformed responses, validation failures, cost per successful task, and duplicate action prevention.</p>
+<p>Test the chain with controlled failures:</p>
+<ul><li>Primary rate limiting</li><li>Primary server errors</li><li>Invalid credentials</li><li>Unsupported features</li><li>Slow responses and read timeouts</li><li>Malformed provider output</li><li>Fallback exhaustion</li><li>A timed-out side effect that actually completed</li></ul>
+<p>A fallback chain is working when it fails predictably, stays within its limits, and gives operators enough information to fix the primary problem.</p>
+<h2>Checklist</h2>
+<ul><li>Define retryable, permanent, and uncertain error classes.</li><li>Set one total deadline and per-attempt timeouts.</li><li>Start with one primary and one compatible fallback.</li><li>Normalize provider responses through adapters.</li><li>Validate structured output before accepting it.</li><li>Route by capability and task difficulty, not model name alone.</li><li>Count tokens, retries, tool calls, and repair work in total cost.</li><li>Enforce budgets, permissions, data rules, and concurrency limits on every route.</li><li>Use idempotency keys or separate planning from side effects.</li><li>Log each attempt and alert on rising fallback rates.</li><li>Test outages, rate limits, malformed output, timeouts, and duplicate requests.</li></ul>
+<p><a href="/blog/">← All writing</a></p></main>
+<footer>© 2026 Elena Marsh · <a href="/feed.xml">RSS</a> · <a href="https://github.com/elenamarsh-dev">github.com/elenamarsh-dev</a></footer>
+</div></body></html>

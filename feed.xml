@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel><title>Elena Marsh — Writing</title>
+<link>https://elenamarsh-dev.github.io/blog/</link>
+<description>Practical notes on building reliable LLM tools.</description>
+<item><title>Building a Resilient OpenAI-Compatible API Client</title><link>https://elenamarsh-dev.github.io/blog/resilient-llm-api-client/</link>
+<guid>https://elenamarsh-dev.github.io/blog/resilient-llm-api-client/</guid><pubDate>Tue, 15 Dec 2026 00:00:00 GMT</pubDate>
+<description>Retries, timeouts, and idempotency: the boring layer that decides whether your LLM feature survives a bad afternoon at the provider.</description></item>
+<item><title>Streaming Responses Without Tears</title><link>https://elenamarsh-dev.github.io/blog/streaming-responses-without-tears/</link>
+<guid>https://elenamarsh-dev.github.io/blog/streaming-responses-without-tears/</guid><pubDate>Tue, 15 Dec 2026 00:00:00 GMT</pubDate>
+<description>Parsing SSE deltas, handling truncation, and knowing when a stream is actually finished.</description></item>
+<item><title>A Minimal Agent Loop in Python</title><link>https://elenamarsh-dev.github.io/blog/minimal-agent-loop-python/</link>
+<guid>https://elenamarsh-dev.github.io/blog/minimal-agent-loop-python/</guid><pubDate>Tue, 15 Dec 2026 00:00:00 GMT</pubDate>
+<description>Tool calling, termination conditions, and budgets in about a hundred lines you can actually read.</description></item>
+<item><title>Structured Outputs and JSON Repair</title><link>https://elenamarsh-dev.github.io/blog/structured-outputs-json-repair/</link>
+<guid>https://elenamarsh-dev.github.io/blog/structured-outputs-json-repair/</guid><pubDate>Tue, 15 Dec 2026 00:00:00 GMT</pubDate>
+<description>Schema validation, bounded repair loops, and what to do when the model hands you almost-JSON.</description></item>
+<item><title>Context Window Management for Long Tasks</title><link>https://elenamarsh-dev.github.io/blog/context-window-management/</link>
+<guid>https://elenamarsh-dev.github.io/blog/context-window-management/</guid><pubDate>Tue, 15 Dec 2026 00:00:00 GMT</pubDate>
+<description>Budgeting tokens across system prompt, history, tools, and output so long tasks degrade gracefully.</description></item>
+<item><title>Fallback Chains Across Model Providers</title><link>https://elenamarsh-dev.github.io/blog/fallback-chains-model-providers/</link>
+<guid>https://elenamarsh-dev.github.io/blog/fallback-chains-model-providers/</guid><pubDate>Tue, 15 Dec 2026 00:00:00 GMT</pubDate>
+<description>Routing across providers without silently changing behaviour: capability tiers, health checks, and honest degradation.</description></item>
+<item><title>Evaluating LLM Outputs on a Budget</title><link>https://elenamarsh-dev.github.io/blog/evaluating-llm-outputs-on-a-budget/</link>
+<guid>https://elenamarsh-dev.github.io/blog/evaluating-llm-outputs-on-a-budget/</guid><pubDate>Tue, 15 Dec 2026 00:00:00 GMT</pubDate>
+<description>Small golden sets, canary prompts, and cheap checks that catch regressions and silent model swaps.</description></item>
+<item><title>Headless Browser Snapshots with Playwright</title><link>https://elenamarsh-dev.github.io/blog/headless-browser-snapshots-playwright/</link>
+<guid>https://elenamarsh-dev.github.io/blog/headless-browser-snapshots-playwright/</guid><pubDate>Tue, 15 Dec 2026 00:00:00 GMT</pubDate>
+<description>Full-page screenshots plus clean text snapshots: waiting strategies, cleanup, and deterministic captures.</description></item></channel></rss>
