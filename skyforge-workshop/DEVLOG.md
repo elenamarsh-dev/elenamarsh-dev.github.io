@@ -36,3 +36,40 @@ set (heads, cores, limbs, golem) and swap the renderer to Three.js with the GLB 
 2. Three.js scene with the Tripo models + island diorama background.
 3. Sound polish, a second golem phase, and the 30–90s trailer.
 4. Submit in the January window with devlog + trailer + usage evidence.
+
+## Day 2 — 2026-12-17: Credits landed, asset library, Three.js
+
+The 25,000 Studio Credits grant arrived (balance 25,060, premium trial until
+2027-01-29), so today was asset day.
+
+**Batch generation.** First the Wind Golem in HD through the Studio UI — the
+Generate button showed 80 credits struck through to 0, and the wallet confirmed
+it: that one was free. Then I switched to game-ready settings
+(face_limit 25,000, standard texture/geometry) at 45 credits per model and
+generated the full part library: three heads, three cores, three limbs, storm
+rock, airship, golden part, a windmill island variant, plus game versions of
+the robot and the golem — 15 models, 675 credits total, balance 24,385.
+Prompts, task IDs and screenshots are in `assets/TRIPO-EVIDENCE.md`.
+
+**Pipeline.** Raw GLBs are 3–5 MB each (mostly textures). I wrote a small
+optimizer that downscales textures to 512px JPEG inside the GLB while keeping
+the meshopt-compressed geometry untouched — each model lands at ~300 KB.
+Fifteen models, 4.6 MB total, lazy-loaded.
+
+**Three.js integration.** The game keeps its Canvas core (it works everywhere,
+even if WebGL fails) and gains a transparent Three.js overlay synced to the
+game state: you pilot the Tripo airship between windmill islands, falling
+parts and storm rocks are real 3D models, the assembly screen floats the
+head/core/limb models around your robot (cards now show Tripo thumbnails),
+and the boss fight is robot vs. golem in 3D with a lunge animation.
+Verified headless: full run collect → assemble → battle → victory, no console
+errors.
+
+**Trailer.** Recorded the beats from the live build and cut a 41-second
+trailer with burned-in captions (`trailer.mp4`).
+
+**Next**
+
+1. Sound polish and a second golem phase if time allows.
+2. Submit in the January window (2027-01-01 to 01-31): game link + this
+   devlog + trailer + Tripo usage evidence.

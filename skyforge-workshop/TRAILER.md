@@ -21,6 +21,6 @@ Target: 45 seconds, 1080p, recorded from the live GitHub Pages build.
 
 ## Checklist before submission
 
-- [ ] Final renderer (Three.js + Tripo GLB) in place
-- [ ] Record + trim + captions burned in
+- [x] Final renderer (Three.js + Tripo GLB) in place
+- [x] Record + trim + captions burned in — `trailer.mp4`, 41s, 1280×720 (2026-12-17)
 - [ ] Upload (YouTube unlisted or jam-preferred host) and link in submission form

@@ -28,3 +28,33 @@
 
 - 25,000 Studio Credits 申请仍在审核中，本次使用的是免费档 200 积分，剩余 60。
 - 两个模型均为 HD 高面数版本，直接进 Three.js 需先在 Tripo 内做 Smart Mesh / Retopology 减面，或导出后本地减面；导出 GLB 本身不额外扣积分（Export 按钮已可用，未实际导出下载，因文件 >20 MB 且游戏已上线）。
+
+## 批量资产阶段 — 2026-12-17（25,000 积分到账后）
+
+- 25,000 Studio Credits 已到账，余额 25,060；premium 试用到 2027-01-29（wallet 接口实查）。
+- 工具：Tripo Studio Text-to-3D，AI Model H3.5（v3.5-20261108）。
+- HD 版 Wind Golem（face_limit 5,000,000 / texture extreme / geometry detailed，UI 生成）：
+  prompt `massive wind golem boss made of swirling storm clouds and ancient stone, glowing cyan core, low-poly game asset, stylized`，
+  task `3612c036-35c5-4116-a930-208042cd638c`，project `ef84a7fd-2f8a-4dbc-96bc-fbd9c4c48d37`，实际扣费 **0**（Generate 标价 80 划至 0，余额生成前后均为 25,060）。截图 `tripo-golem-prompt.png`。
+- 游戏版资产 15 个（face_limit 25,000 / texture standard / geometry standard），单价 **45 积分/个**（余额差实测：13 个共 585，另 2 个共 90），合计 **675 积分**，余额 25,060 → **24,385**。未绑卡、未付费。
+- 全部 success，模型 GLB 已下载并优化（贴图缩至 512px JPEG，单文件约 260–410KB）入库 `assets/models/`，封面缩略图 `assets/thumbs/`，资产库总览 `tripo-asset-library.jpg`，Assets 面板截图 `tripo-batch-assets.png`。
+
+| 资产 | Prompt | Task ID |
+|---|---|---|
+| head-scout | cute robot head with round white helmet and blue glowing visor eyes, single part, low-poly game asset, stylized | bb687c6d-1f5e-430a-89a5-bea621d7b8fb |
+| head-antenna | robot head with tall antenna and orange ear discs, single part, low-poly game asset, stylized | d54fa1a4-6b2c-4a9a-90a5-c33108b5ae61 |
+| head-visor | sleek robot head with wide cyan visor and fin crest, single part, low-poly game asset, stylized | 9772f849-98d7-4338-b818-b67c6493bc87 |
+| core-fusion | glowing green fusion reactor core in brass cage, robot chest part, low-poly game asset, stylized | 22b692fa-7ea0-4507-bfad-6eaf7a2364a5 |
+| core-crystal | floating cyan crystal energy core with metal rings, robot part, low-poly game asset, stylized | ad7108fd-1b6a-4e7b-94a2-d5e224557ed0 |
+| core-gear | steampunk gear heart core with copper pipes, robot part, low-poly game asset, stylized | a79dca53-1d6c-4123-91ea-280395f66d33 |
+| limb-crane | robot crane arm with claw gripper, single limb part, low-poly game asset, stylized | 631ca6e0-b076-42fa-9ca8-4f14eebe4146 |
+| limb-spring | robot spring leg with big foot, single limb part, low-poly game asset, stylized | b72cffe8-5f1a-484e-94d4-46f744e66ce4 |
+| limb-wing | mechanical gale wing with feather plates, robot part, low-poly game asset, stylized | 1d9860a1-a131-4db2-8f7c-af0325dc4d22 |
+| storm-rock | dark floating storm rock with purple lightning crystals, low-poly game asset, stylized | a8d9cfea-670b-4a0e-b2d2-f774bde07386 |
+| airship | tiny wooden sky skiff airship with balloon and propeller, low-poly game asset, stylized | 3f66b593-f31f-4ea2-ba3f-808333959e29 |
+| golden-part | shiny golden robot gear part with star emblem, low-poly game asset, stylized | c37fe3b9-129f-4cb0-a99b-bfea350d1041 |
+| island-variant | floating island with windmill and tiny dock, low-poly game asset, stylized | fac2888c-ea0d-4dcf-86c7-0ed9a8b6d22f |
+| golem-game | massive wind golem boss made of swirling storm clouds and ancient stone, glowing cyan core, low-poly game asset, stylized | 356eb0c0-d9ac-4f65-97b4-298b240b4e18 |
+| robot-game | cute low-poly robot with round head and crane arm, game asset, stylized | 28bc9e56-e49e-4913-bd97-2b5663d49609 |
+
+游戏内实际使用：airship（玩家飞艇）、island-variant（浮岛）、head-scout/core-fusion/limb-crane/golden-part（掉落零件）、storm-rock（障碍）、robot-game（拼装/Boss 战主角）、golem-game（Boss）；其余变体用于拼装卡片缩略图与资产库展示。

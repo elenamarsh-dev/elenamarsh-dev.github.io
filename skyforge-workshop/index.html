@@ -10,6 +10,8 @@
   h1{font-size:clamp(20px,4vw,32px);letter-spacing:.5px}
   .sub{color:#aab6e8;font-size:14px;margin:4px 0 10px;text-align:center}
   #wrap{position:relative;width:min(960px,100%)}
+  #gl{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;border-radius:14px;background:transparent;border:none}
+  .card img{width:100%;height:90px;object-fit:contain;background:#101736;border-radius:8px;margin-bottom:6px}
   canvas{width:100%;height:auto;display:block;background:linear-gradient(#16204d,#27407c 55%,#3d6ea5);border:2px solid #4d63b8;border-radius:14px;touch-action:none}
   #hud{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;width:min(960px,100%);margin:10px 0;font-size:15px}
   .pill{background:#1a2450;border:1px solid #43539c;border-radius:999px;padding:6px 14px}
@@ -20,7 +22,7 @@
   #panel{width:min(960px,100%);background:#141c42;border:1px solid #43539c;border-radius:14px;padding:14px;margin-top:10px;display:none}
   #panel h2{font-size:19px;margin-bottom:8px}
   .slotrow{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
-  .card{background:#1f2a5e;border:2px solid #4d63b8;border-radius:12px;padding:10px 12px;cursor:pointer;min-width:140px;flex:1}
+  .card{background:#1f2a5e;border:2px solid #4d63b8;border-radius:12px;padding:10px 12px;cursor:pointer;min-width:140px;max-width:230px;flex:1}
   .card:hover{border-color:#ffb347}
   .card.sel{border-color:#7CFC9A;background:#23402e}
   .card b{display:block;font-size:16px}
@@ -45,7 +47,7 @@
   <span class="pill">❤️ Hull: <b id="hull">100</b></span>
 </div>
 
-<div id="wrap"><canvas id="game" width="960" height="540"></canvas></div>
+<div id="wrap"><canvas id="game" width="960" height="540"></canvas><canvas id="gl" width="960" height="540"></canvas></div>
 <div id="msg">Press Start. Move with ← → ↑ ↓ / WASD, or drag. Catch falling parts, dodge storm rocks!</div>
 
 <div id="controls">
@@ -176,7 +178,8 @@ function toAssemble(){
       const base={head:{atk:4,def:2,spd:6},core:{atk:8,def:6,spd:2},arm:{atk:10,def:2,spd:3},leg:{atk:3,def:4,spd:9},wing:{atk:5,def:3,spd:11},tool:{atk:7,def:5,spd:5}}[o.type.kind]||{atk:3,def:3,spd:3};
       const m=o.golden?1.8:1;
       const c={name:o.type.name,icon:o.type.icon,atk:Math.round(base.atk*m),def:Math.round(base.def*m),spd:Math.round(base.spd*m)};
-      return '<div class="card" data-slot="'+slot+'" data-idx="'+idx+'" data-card=\''+JSON.stringify(c)+'\'><b>'+c.icon+' '+c.name+(o.golden?' ✨':'')+'</b><span>ATK '+c.atk+' · DEF '+c.def+' · SPD '+c.spd+'</span></div>';
+      const thumb=o.golden?'golden-part':({head:'head-scout',core:'core-fusion',arm:'limb-crane',leg:'limb-spring',wing:'limb-wing',tool:'core-gear'})[o.type.kind]||'golden-part';
+      return '<div class="card" data-slot="'+slot+'" data-idx="'+idx+'" data-card=\''+JSON.stringify(c)+'\'><img src="assets/thumbs/'+thumb+'.webp" alt=""><b>'+c.icon+' '+c.name+(o.golden?' ✨':'')+'</b><span>ATK '+c.atk+' · DEF '+c.def+' · SPD '+c.spd+'</span></div>';
     }).join('')+'</div>';
   };
   const limbs=collected.filter(i=>['arm','leg','wing','tool'].includes(i.type.kind));
@@ -292,19 +295,19 @@ function draw(){
       for(let i=0;i<7;i++){const a=i/7*6.28,rr=r.r*(0.75+((i*37)%10)/28);ctx[i?'lineTo':'moveTo'](Math.cos(a)*rr,Math.sin(a)*rr);}
       ctx.closePath();ctx.fill();ctx.restore();
     });
-    // player skiff + mini bot
-    ctx.fillStyle='#c97b4a';ctx.beginPath();ctx.moveTo(player.x-40,player.y+26);ctx.lineTo(player.x+40,player.y+26);ctx.lineTo(player.x+24,player.y+44);ctx.lineTo(player.x-24,player.y+44);ctx.closePath();ctx.fill();
-    drawBot(player.x,player.y-16,0.62,3);
+    // player skiff + mini bot (2D fallback only)
+    if(!window.__sf3dReady){ctx.fillStyle='#c97b4a';ctx.beginPath();ctx.moveTo(player.x-40,player.y+26);ctx.lineTo(player.x+40,player.y+26);ctx.lineTo(player.x+24,player.y+44);ctx.lineTo(player.x-24,player.y+44);ctx.closePath();ctx.fill();
+    drawBot(player.x,player.y-16,0.62,3);}
   }
   if(state==='assemble'||state==='battle'||state==='done'){
-    drawBot(300,330,1.5,4);
+    if(!window.__sf3dReady)drawBot(300,330,1.5,4);
     if(state!=='assemble'){
-      // golem
-      ctx.save();ctx.translate(680,300+Math.sin(animT*2)*10);
+      // golem (2D fallback only)
+      if(!window.__sf3dReady){ctx.save();ctx.translate(680,300+Math.sin(animT*2)*10);
       ctx.fillStyle='rgba(200,215,255,.85)';
       for(let i=0;i<5;i++){ctx.beginPath();ctx.ellipse(Math.sin(animT*4+i)*22,-70+i*36,64-i*9,20,0,0,6.29);ctx.fill();}
       ctx.fillStyle='#16204d';ctx.beginPath();ctx.arc(-18,-86,6,0,6.29);ctx.arc(18,-86,6,0,6.29);ctx.fill();
-      ctx.restore();
+      ctx.restore();}
       // hp bars
       const bar=(x,y,w,frac,col,label)=>{ctx.fillStyle='#101736';ctx.fillRect(x,y,w,16);ctx.fillStyle=col;ctx.fillRect(x,y,w*Math.max(0,frac),16);ctx.fillStyle='#fff';ctx.font='13px sans-serif';ctx.textAlign='left';ctx.fillText(label,x,y-6);};
       bar(170,150,260,bot.hp/bot.maxhp,'#7CFC9A','🤖 Your Bot');
@@ -313,6 +316,7 @@ function draw(){
   }
   ctx.restore();
 }
+window.SF3D={get state(){return state},get player(){return player},get items(){return items},get rocks(){return rocks},get animT(){return animT},get chosen(){return chosen},get battleTurn(){return battleTurn}};
 function loop(ts){
   const dt=Math.min(0.05,(ts-lastTs)/1000||0);lastTs=ts;
   update(dt);draw();requestAnimationFrame(loop);
@@ -346,6 +350,104 @@ Object.defineProperties(window.skyforgeTest,{
 window.skyforgeTest.forceCollect=function(n){for(let i=0;i<n&&state==='collect';i++){const t=PART_TYPES[i%PART_TYPES.length];collected.push({type:t,golden:i%5===4});score+=20;}hud();if(collected.length>=12)toAssemble();};
 document.addEventListener('skyforge-force-collect',function(e){window.skyforgeTest.forceCollect((e.detail&&e.detail.n)||12);});
 if(location.search.indexOf('autotest=1')>=0){setTimeout(function(){reset();window.skyforgeTest.forceCollect(12);},600);}
+</script>
+
+<script type="module">
+// Three.js overlay: Tripo GLB models synced to the 2D game state. Purely visual;
+// if WebGL or a model fails, the Canvas game underneath keeps working.
+try{
+  const THREE=await import('./vendor/three.module.min.js');
+  const {GLTFLoader}=await import('./vendor/GLTFLoader.js');
+  const {MeshoptDecoder}=await import('./vendor/meshopt_decoder.module.js');
+  const canvas=document.getElementById('gl');
+  const renderer=new THREE.WebGLRenderer({canvas,alpha:true,antialias:true});
+  renderer.setSize(960,540,false);
+  renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));
+  const scene=new THREE.Scene();
+  const cam=new THREE.OrthographicCamera(0,960,540,0,-500,500);
+  cam.position.z=200;
+  scene.add(new THREE.HemisphereLight(0xdfeaff,0x33406e,1.15));
+  const sun=new THREE.DirectionalLight(0xfff2d8,2.2); sun.position.set(300,500,400); scene.add(sun);
+  const loader=new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
+  const models={};
+  const NAMES=['airship','island-variant','robot-game','golem-game','head-scout','core-fusion','limb-crane','golden-part','storm-rock'];
+  await Promise.all(NAMES.map(n=>new Promise(res=>{
+    loader.load('assets/models/'+n+'.glb',g=>{
+      const obj=g.scene;
+      const box=new THREE.Box3().setFromObject(obj);
+      const c=box.getCenter(new THREE.Vector3()), size=box.getSize(new THREE.Vector3());
+      obj.position.sub(c);
+      const wrap=new THREE.Group(); wrap.add(obj);
+      wrap.userData.maxDim=Math.max(size.x,size.y,size.z)||1;
+      models[n]=wrap; res();
+    },undefined,e=>{console.warn('model fail',n,e&&e.message);res();});
+  })));
+  if(!models['robot-game']||!models['golem-game']) throw new Error('core models missing');
+  function place(name,x,y,targetH,rotY){
+    const m=models[name]; if(!m) return null;
+    if(!m.parent) scene.add(m);
+    const sc=targetH/m.userData.maxDim;
+    m.scale.setScalar(sc);
+    m.position.set(x,540-y,0);
+    m.rotation.y=rotY||0;
+    m.visible=true;
+    return m;
+  }
+  // pools for falling items / rocks
+  const pools={};
+  function poolItem(name,i){
+    pools[name]=pools[name]||[];
+    if(!pools[name][i]){
+      const c=models[name].clone(); scene.add(c); pools[name][i]=c;
+    }
+    return pools[name][i];
+  }
+  function hidePools(){ for(const k in pools) pools[k].forEach(o=>o.visible=false); }
+  const kindModel={head:'head-scout',core:'core-fusion',arm:'limb-crane',leg:'limb-crane',wing:'golden-part',tool:'core-fusion'};
+  window.__sf3dReady=true;
+  let lastTurn=-1,lunge=0;
+  (function render(){
+    requestAnimationFrame(render);
+    const S=window.SF3D; if(!S) return;
+    const t=S.animT;
+    hidePools();
+    for(const n of NAMES) if(models[n]) models[n].visible=false;
+    if(S.state==='collect'||S.state==='ready'){
+      place('island-variant',150,455,190,Math.sin(t*0.3)*0.25);
+      const isl2=poolItem('island-variant',0);
+      isl2.visible=true; isl2.scale.setScalar(150/isl2.userData.maxDim);
+      isl2.position.set(800,540-(445+Math.sin(t*0.8)*6),-10); isl2.rotation.y=0.6+Math.sin(t*0.25)*0.2;
+      place('airship',S.player.x,S.player.y+Math.sin(t*3)*3,150,Math.sin(t*1.4)*0.18);
+      const counters={};
+      for(const it of S.items){
+        const name=it.golden?'golden-part':(kindModel[it.type.kind]||'golden-part');
+        const i=counters[name]=(counters[name]||0)+1;
+        const o=poolItem(name,i-1);
+        o.visible=true; o.scale.setScalar(56/o.userData.maxDim);
+        o.position.set(it.x,540-it.y,10); o.rotation.y=t*2.2+it.rot;
+      }
+      S.rocks.forEach((r,i)=>{
+        const o=poolItem('storm-rock',i);
+        o.visible=true; o.scale.setScalar(64/o.userData.maxDim);
+        o.position.set(r.x,540-r.y,10); o.rotation.y=r.rot; o.rotation.z=r.rot*0.7;
+      });
+    }else{
+      place('island-variant',480,500,300,Math.sin(t*0.25)*0.2);
+      if(S.battleTurn!==lastTurn){lastTurn=S.battleTurn;lunge=1;}
+      lunge=Math.max(0,lunge-0.03);
+      const lungeX=Math.sin(lunge*Math.PI)*70;
+      place('robot-game',300+lungeX,320+Math.sin(t*2.4)*7,250,Math.sin(t*0.9)*0.35+0.25);
+      if(S.state==='assemble'){
+        place('head-scout',120,190+Math.sin(t*2)*8,105,t*0.8);
+        place('core-fusion',480,165+Math.sin(t*2+2)*8,105,t*0.8);
+        place('limb-crane',620,215+Math.sin(t*2+4)*8,125,t*0.8);
+      }else{
+        place('golem-game',685-lungeX*0.4,300+Math.sin(t*1.8)*9,320,-0.3+Math.sin(t*0.7)*0.18);
+      }
+    }
+    renderer.render(scene,cam);
+  })();
+}catch(e){ console.warn('3D overlay disabled:',e&&e.message); }
 </script>
 </body>
 </html>

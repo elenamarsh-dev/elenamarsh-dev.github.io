@@ -14,20 +14,21 @@ A 3-minute web game built for **Tripothon S1.5 Game Jam: Chapter Zero** by Elena
 3. **Challenge** — Turn-based battle against the Wind Golem: Attack, Guard, or Charge
    (next hit ×2). Win to earn a score grade from D to S.
 
-Controls: Start / Pause / Restart / Sound toggle in the toolbar. Fully playable offline —
-the whole game is a single `index.html` with zero dependencies.
+Controls: Start / Pause / Restart / Sound toggle in the toolbar. No build step, no tracking;
+Three.js is vendored locally and the 3D models lazy-load, with a Canvas fallback if WebGL fails.
 
 ## Tripo usage
 
-3D concept assets for the robot and floating-island workshop were generated with
-**Tripo Studio** (text-to-3D) as part of the game-jam workflow; prompts, credit spend and
-screenshots are documented in [`assets/TRIPO-EVIDENCE.md`](assets/TRIPO-EVIDENCE.md).
-The shipped MVP renders with lightweight Canvas vector art for instant loading, using the
-Tripo generations as the visual reference for the robot and island design. When the
-25,000-credit participant grant arrives, the plan is to swap in the generated GLB models
-via Three.js (see DEVLOG).
+All 3D models in the game were generated with **Tripo Studio** (text-to-3D, H3.5):
+the airship you pilot, the windmill islands, falling parts, storm rocks, your robot
+and the Wind Golem boss — 15 game-ready models plus HD concept generations, produced
+with the 25,000-credit participant grant (675 credits spent, balance 24,385).
+Prompts, task IDs, credit spend and screenshots are documented in
+[`assets/TRIPO-EVIDENCE.md`](assets/TRIPO-EVIDENCE.md); models live in `assets/models/`
+(optimized to ~300 KB each) and render via a Three.js overlay synced to the Canvas
+game state. Trailer: [`trailer.mp4`](trailer.mp4) (41s).
 
 ## Tech
 
-- Single-file HTML/CSS/JS, Canvas 2D, WebAudio beeps, no build step, no tracking.
+- HTML/CSS/JS, Canvas 2D core + Three.js GLB overlay (vendored, meshopt), WebAudio beeps.
 - Responsive layout + touch controls for mobile browsers.
